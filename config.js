@@ -5,7 +5,7 @@ window.APP_CONFIG = {
   // Paste the Technician Database "Web app" URL between the quotes (README step 3).
   // While this is empty the app runs in DEMO MODE with made-up technicians:
   // log in with username demo and password demo.
-  API_URL: '',
+  API_URL: 'https://script.google.com/macros/s/AKfycbwTj2u0RaC0c_7c2NemvzmShg3fH-l53OssjLM6FSwHfMUJb1obJYl5GYF344xokWFFxg/exec',
 
   APP_NAME: 'Technician Database',
 
