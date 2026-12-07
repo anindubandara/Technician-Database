@@ -29,15 +29,15 @@ const SETTINGS = {
 
 const SKILLS = ['Machine Tuning', 'Aural Tuning', 'Upright Regulation', 'Grand Regulation', 'Voicing', 'Repair', 'Disklavier'];
 const TECH_HEADERS = ['ID', 'Name', 'Status', 'Employment', 'Company', 'Position', 'Country', 'City', 'Phone', 'WhatsApp', 'Email',
-  'Languages', 'Experience (years)', 'Age'].concat(SKILLS).concat(['Notes', 'Repair App ID', 'Photo', 'Source Report', 'Updated At', 'Updated By']);
+  'Languages', 'Experience (years)', 'Service From', 'Age'].concat(SKILLS).concat(['Notes', 'Repair App ID', 'Photo', 'Source Report', 'Updated At', 'Updated By']);
 const TRAIN_HEADERS = ['Training ID', 'Technician ID', 'Technician Name', 'Date', 'Date Approximate', 'Course', 'Type', 'Level', 'Location',
   'Trainer', 'Result', 'Aural Score', 'Graph Score', 'Total Score', 'Piano Model', 'PT-A1 Readings', 'Notes', 'Report Link', 'Recorded By', 'Recorded At',
-  'End Date', 'Certificate No', 'Report Data'];
+  'End Date', 'Certificate No', 'Report Data', 'Report File', 'Graph File'];
 const USER_HEADERS = ['Username', 'Password', 'Name', 'Role', 'Active'];
 const TECH_KEYS = {
   'ID': 'id', 'Name': 'name', 'Status': 'status', 'Employment': 'employment', 'Company': 'company', 'Position': 'position',
   'Country': 'country', 'City': 'city', 'Phone': 'phone', 'WhatsApp': 'whatsapp', 'Email': 'email', 'Languages': 'languages',
-  'Experience (years)': 'experience', 'Age': 'age', 'Notes': 'notes', 'Repair App ID': 'repairId', 'Photo': 'photo',
+  'Experience (years)': 'experience', 'Service From': 'serviceFrom', 'Age': 'age', 'Notes': 'notes', 'Repair App ID': 'repairId', 'Photo': 'photo',
   'Source Report': 'source', 'Updated At': 'updatedAt', 'Updated By': 'updatedBy',
 };
 const TRAIN_KEYS = {
@@ -45,8 +45,11 @@ const TRAIN_KEYS = {
   'Course': 'course', 'Type': 'type', 'Level': 'level', 'Location': 'location', 'Trainer': 'trainer', 'Result': 'result',
   'Aural Score': 'aural', 'Graph Score': 'graph', 'Total Score': 'total', 'Piano Model': 'model', 'PT-A1 Readings': 'readings',
   'Notes': 'notes', 'Report Link': 'link', 'Recorded By': 'recordedBy', 'Recorded At': 'recordedAt',
-  'End Date': 'endDate', 'Certificate No': 'certNo', 'Report Data': 'report',
+  'End Date': 'endDate', 'Certificate No': 'certNo', 'Report Data': 'report', 'Report File': 'reportFile', 'Graph File': 'graphFile',
 };
+const FILE_COLS = { report: 'Report File', graph: 'Graph File' };
+const FILE_TYPES = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
+const MAX_FILE_MB = 15;
 const STATUSES = ['Active', 'Candidate', 'Check', 'Inactive', 'Archived'];
 const LEVELS = ['Basic', 'Capable', 'Expert'];
 const COUNTRY_CODES = {
@@ -158,6 +161,9 @@ function doPost(e) {
       case 'repair_access': need_(user, 'Owner'); return json_(withLock_(() => repairAccess_(user, req.id)));
       case 'repair_pin': need_(user, 'Owner'); return json_(repairPin_(req.repairId));
       case 'cert_template': need_(user, 'Editor'); return json_(certTemplate_());
+      case 'upload_file': need_(user, 'Editor'); return json_(withLock_(() => uploadFile_(user, req)));
+      case 'get_file': return json_(getFile_(req.trainingId, req.kind));
+      case 'delete_file': need_(user, 'Editor'); return json_(withLock_(() => deleteFile_(req.trainingId, req.kind)));
       default: throw appError_('Unknown action', 'BAD_REQUEST');
     }
   } catch (err) {
@@ -276,6 +282,9 @@ function saveTech_(user, t) {
     set(header, clean_(t[k], k === 'notes' ? 5000 : 300));
   });
   set('Experience (years)', clean_(t.experience, 10));
+  const since = clean_(t.serviceFrom, 4);
+  if (since && (!/^\d{4}$/.test(since) || Number(since) < 1950 || Number(since) > new Date().getFullYear())) throw appError_('"Service from" should be a year, e.g. 2017.', 'INVALID');
+  set('Service From', since);
   set('Age', clean_(t.age, 10));
   SKILLS.forEach(s => set(s, LEVELS.indexOf((t.skills || {})[s]) >= 0 ? t.skills[s] : ''));
   set('Repair App ID', clean_(t.repairId, 40).toUpperCase());
@@ -361,9 +370,74 @@ function saveTrainings_(user, list) {
 
 function deleteTraining_(id) {
   const sh = sheet_('Trainings');
-  const rowNum = findRow_(sh, headerMap_(sh)['Training ID'], id);
-  if (rowNum > 0) sh.deleteRow(rowNum);
+  const h = headerMap_(sh);
+  const rowNum = findRow_(sh, h['Training ID'], id);
+  if (rowNum > 0) {
+    Object.keys(FILE_COLS).forEach(k => { if (h[FILE_COLS[k]] != null) trashFile_(sh.getRange(rowNum, h[FILE_COLS[k]] + 1).getDisplayValue()); });
+    sh.deleteRow(rowNum);
+  }
   return { ok: true };
+}
+
+// ---------------------------------------------------------------
+// Training files (report and tuning graph, PDF or picture), kept in a private Drive folder.
+// The sheet stores "fileId|name|type"; the app fetches files through the script, so nothing is shared publicly.
+// ---------------------------------------------------------------
+function filesFolder_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('FILES_FOLDER_ID');
+  if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) { /* make a new one */ } }
+  const folder = DriveApp.createFolder('Technician Database Files');
+  props.setProperty('FILES_FOLDER_ID', folder.getId());
+  return folder;
+}
+function trashFile_(cell) {
+  const id = String(cell || '').split('|')[0];
+  if (id) { try { DriveApp.getFileById(id).setTrashed(true); } catch (e) { /* already gone */ } }
+}
+function trainingRow_(trainingId) {
+  const sh = sheet_('Trainings');
+  const h = headerMap_(sh);
+  const rowNum = findRow_(sh, h['Training ID'], trainingId);
+  if (rowNum < 0) throw appError_('Training not found.', 'NOT_FOUND');
+  return { sh: sh, h: h, rowNum: rowNum };
+}
+function uploadFile_(user, req) {
+  const col = FILE_COLS[req.kind];
+  if (!col) throw appError_('Unknown file kind.', 'BAD_REQUEST');
+  const ext = FILE_TYPES[req.mime];
+  if (!ext) throw appError_('Please choose a PDF, JPG or PNG file.', 'INVALID');
+  const bytes = Utilities.base64Decode(String(req.data || ''));
+  if (!bytes.length) throw appError_('The file is empty.', 'INVALID');
+  if (bytes.length > MAX_FILE_MB * 1024 * 1024) throw appError_('The file is larger than ' + MAX_FILE_MB + ' MB.', 'INVALID');
+  const t = trainingRow_(req.trainingId);
+  const row = t.sh.getRange(t.rowNum, 1, 1, t.sh.getLastColumn()).getDisplayValues()[0];
+  const label = req.kind === 'report' ? 'Training report' : 'Tuning graph';
+  const name = [row[t.h['Date']], row[t.h['Technician Name']], row[t.h['Course']], label].filter(Boolean).join(' - ').replace(/[\\/:*?"<>|]+/g, ' ') + '.' + ext;
+  const file = filesFolder_().createFile(Utilities.newBlob(bytes, req.mime, name));
+  file.setDescription('Uploaded to the Technician Database by ' + user.name + ' (' + req.trainingId + ')');
+  trashFile_(row[t.h[col]]);
+  t.sh.getRange(t.rowNum, t.h[col] + 1).setNumberFormat('@').setValue([file.getId(), name, req.mime].join('|'));
+  return { ok: true, training: readObjects_(t.sh, TRAIN_KEYS).find(x => x.id === req.trainingId) };
+}
+function getFile_(trainingId, kind) {
+  const col = FILE_COLS[kind];
+  if (!col) throw appError_('Unknown file kind.', 'BAD_REQUEST');
+  const t = trainingRow_(trainingId);
+  const parts = String(t.sh.getRange(t.rowNum, t.h[col] + 1).getDisplayValue() || '').split('|');
+  if (!parts[0]) throw appError_('No file attached.', 'NOT_FOUND');
+  let blob;
+  try { blob = DriveApp.getFileById(parts[0]).getBlob(); } catch (e) { throw appError_('The file was not found in Google Drive. It may have been deleted.', 'NOT_FOUND'); }
+  return { ok: true, name: parts[1] || blob.getName(), mime: parts[2] || blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
+}
+function deleteFile_(trainingId, kind) {
+  const col = FILE_COLS[kind];
+  if (!col) throw appError_('Unknown file kind.', 'BAD_REQUEST');
+  const t = trainingRow_(trainingId);
+  const cell = t.sh.getRange(t.rowNum, t.h[col] + 1);
+  trashFile_(cell.getDisplayValue());
+  cell.setValue('');
+  return { ok: true, training: readObjects_(t.sh, TRAIN_KEYS).find(x => x.id === trainingId) };
 }
 
 // ---------------------------------------------------------------

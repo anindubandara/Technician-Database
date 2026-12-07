@@ -20,6 +20,12 @@ const REGIONS = [
 ];
 const regionOf = c => (REGIONS.find(r => r[1].indexOf(c) >= 0) || ['Other'])[0];
 const COLORS = ['#d4202c', '#1f6fb2', '#1f8a5b', '#b26b00', '#7b3fa0', '#00838f'];
+const yearsSince = y => { const n = new Date().getFullYear() - Number(y); return n < 1 ? 'less than a year' : n + (n === 1 ? ' year' : ' years'); };
+function experienceText(t) {
+  if (t.serviceFrom) return yearsSince(t.serviceFrom) + ' (since ' + t.serviceFrom + ')';
+  if (t.experience) return t.experience + ' years (old record, add "Service from" to keep it current)';
+  return '';
+}
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 // ------------------------------------------------------------------ state
@@ -240,8 +246,9 @@ function findView() {
   const f = S.find, list = filtered();
   const counts = {}; S.d.techs.filter(t => t.status !== 'Archived').forEach(t => { counts[t.country] = (counts[t.country] || 0) + 1; });
   return `<section class="find">
-    <div class="filters card">
-      <div class="search"><input id="fq" type="search" placeholder="Search name, company, city…" value="${attr(f.q)}" autocomplete="off"></div>
+    <div class="filters card ${S.showFilters ? 'open' : ''}">
+      <div class="search"><input id="fq" type="search" placeholder="Search name, company, city…" value="${attr(f.q)}" autocomplete="off">
+        <button class="btn ftoggle" data-act="togglefilters" aria-expanded="${S.showFilters ? 'true' : 'false'}">Filters${(() => { const n = ['country', 'skill', 'flag'].filter(k => f[k]).length + (f.status !== 'Active' ? 1 : 0); return n ? ` <b class="cnt">${n}</b>` : ''; })()}</button></div>
       <div class="frow">
         <label>Country<select data-f="country"><option value="">All countries</option>${S.d.countries.map(c => opt(c, f.country, c + ' (' + (counts[c] || 0) + ')')).join('')}</select></label>
         <label>Can do<select data-f="skill"><option value="">Any skill</option>${SKILLS.map(s => opt(s, f.skill)).join('')}</select></label>
@@ -288,7 +295,7 @@ function techView(id) {
   if (!t) return `<div class="empty">Technician not found. <a href="#/">Back</a></div>`;
   const rep = S.data.repair || {};
   const facts = [['Company', t.company], ['Position', t.position], ['Employment', t.employment], ['City', t.city], ['Country', t.country],
-    ['Experience', t.experience ? t.experience + ' years' : ''], ['Age', t.age], ['Languages', t.languages], ['Phone', t.phone], ['WhatsApp', t.whatsapp], ['Email', t.email]]
+    ['Experience', experienceText(t)], ['Age', t.age], ['Languages', t.languages], ['Phone', t.phone], ['WhatsApp', t.whatsapp], ['Email', t.email]]
     .filter(x => x[1]);
   const withReadings = t.trainings.filter(x => x.readings);
   return `<section class="profile">
@@ -336,7 +343,9 @@ function trainingItem(tr) {
       ${scores ? `<div class="scores">${esc(scores)}</div>` : ''}
       ${tr.notes ? `<div class="small pre">${esc(tr.notes)}</div>` : ''}
       <div class="tlact">
-        ${tr.link ? `<a class="link" href="${attr(tr.link)}" target="_blank" rel="noopener">Report</a>` : ''}
+        ${tr.reportFile ? `<button class="link" data-act="viewfile" data-id="${attr(tr.id)}" data-kind="report">📄 Report file</button>` : ''}
+        ${tr.graphFile ? `<button class="link" data-act="viewfile" data-id="${attr(tr.id)}" data-kind="graph">📈 Graph file</button>` : ''}
+        ${tr.link ? `<a class="link" href="${attr(tr.link)}" target="_blank" rel="noopener">Report link</a>` : ''}
         <button class="link" data-act="cert" data-id="${attr(tr.id)}">Certificate${tr.certNo ? ' (' + esc(tr.certNo) + ')' : ''}</button>
         ${can('Editor') ? `<button class="link" data-act="report" data-id="${attr(tr.id)}">Training report${tr.report ? ' ✓' : ''}</button>` : ''}
         ${can('Editor') ? `<button class="link" data-act="edittraining" data-id="${attr(tr.id)}">Edit</button>` : ''}
@@ -464,11 +473,11 @@ function tripView(arg) {
       <thead><tr><th>Technician</th><th>Contact</th><th>Skills</th><th>Last training</th><th>Service reports</th><th>Suggested</th></tr></thead>
       <tbody>${list.map(t => `<tr class="${t.status === 'Inactive' ? 'dim' : ''}">
         <td><a href="#/tech/${attr(t.id)}"><b>${esc(t.name)}</b></a>${t.status !== 'Active' ? ` <span class="st st-${attr(t.status)}">${esc(t.status)}</span>` : ''}<div class="small muted">${esc([t.company, t.city].filter(Boolean).join(' · '))}</div></td>
-        <td class="small">${esc(t.phone || '')}${t.email ? '<br>' + esc(t.email) : ''}${!t.phone && !t.email ? '<span class="muted">—</span>' : ''}</td>
-        <td><div class="chips">${skillChips(t)}</div></td>
-        <td class="small">${t.last ? `${esc(fmtDate(t.last.date, t.last.approx))}<div class="muted">${esc(t.last.course)}</div>` : '<span class="flag red">Never</span>'}${t.flags.some(f => f.k === 'overdue') ? ' <span class="flag amber">Due</span>' : ''}</td>
-        <td class="small">${t.stats ? (t.stats.reports ? `${t.stats.reports} reports<div class="muted">last ${esc(fmtDate(t.stats.last))}</div>` : 'None yet') : '<span class="muted">—</span>'}</td>
-        <td class="small">${esc(t.next || '—')}</td></tr>`).join('')}</tbody></table></div>
+        <td class="small" data-label="Contact">${esc(t.phone || '')}${t.email ? '<br>' + esc(t.email) : ''}${!t.phone && !t.email ? '<span class="muted">—</span>' : ''}</td>
+        <td data-label="Skills"><div class="chips">${skillChips(t)}</div></td>
+        <td class="small" data-label="Last training">${t.last ? `${esc(fmtDate(t.last.date, t.last.approx))}<div class="muted">${esc(t.last.course)}</div>` : '<span class="flag red">Never</span>'}${t.flags.some(f => f.k === 'overdue') ? ' <span class="flag amber">Due</span>' : ''}</td>
+        <td class="small" data-label="Service reports">${t.stats ? (t.stats.reports ? `${t.stats.reports} reports<div class="muted">last ${esc(fmtDate(t.stats.last))}</div>` : 'None yet') : '<span class="muted">—</span>'}</td>
+        <td class="small" data-label="Suggested">${esc(t.next || '—')}</td></tr>`).join('')}</tbody></table></div>
     <div class="printonly card notes"><h2>Notes</h2><div class="lines"></div></div>
   </section>`;
 }
@@ -492,8 +501,8 @@ function dueView() {
       if (k === 'overdue') list.sort((a, b) => a.last.date.localeCompare(b.last.date));
       if (!list.length) return '';
       return `<div class="card"><div class="h2row"><h2>${esc(title)} <span class="cnt">${list.length}</span></h2></div>${hint ? `<p class="small muted">${esc(hint)}</p>` : ''}
-        <table class="tbl small"><tbody>${list.map(t => `<tr><td><a href="#/tech/${attr(t.id)}"><b>${esc(t.name)}</b></a><div class="muted">${esc([t.company, t.city].filter(Boolean).join(' · '))}</div></td><td>${esc(t.country)}</td>
-          <td>${t.last ? esc(fmtDate(t.last.date, t.last.approx)) + '<div class="muted">' + esc(ago(t.last.date)) + '</div>' : '—'}</td><td>${esc(t.flags.find(f => f.k === k).label)}</td></tr>`).join('')}</tbody></table></div>`;
+        <table class="tbl small duet"><tbody>${list.map(t => `<tr><td><a href="#/tech/${attr(t.id)}"><b>${esc(t.name)}</b></a><div class="muted">${esc([t.company, t.city].filter(Boolean).join(' · '))}</div></td><td>${esc(t.country)}</td>
+          <td>${t.last ? esc(fmtDate(t.last.date, t.last.approx)) + '<div class="muted">' + esc(ago(t.last.date)) + '</div>' : ''}</td><td>${esc(t.flags.find(f => f.k === k).label)}</td></tr>`).join('')}</tbody></table></div>`;
     }).join('') || '<div class="empty">Nothing flagged. 🎉</div>'}
   </section>`;
 }
@@ -513,7 +522,7 @@ function trainingsView() {
     <div class="sessions">${list.map(s => {
       const cs = Array.from(new Set(s.list.map(x => (S.d.map[x.techId] || {}).country).filter(Boolean)));
       return `<details class="card sess"><summary><span class="sdate">${esc(fmtDate(s.date, s.approx))}</span><span class="sc"><b>${esc(s.course)}</b><span class="small muted">${esc([s.type, s.location, cs.join(', ')].filter(Boolean).join(' · '))}</span></span><span class="cnt">${s.list.length}</span></summary>
-        <table class="tbl small"><tbody>${s.list.map(x => { const t = S.d.map[x.techId] || { name: x.techName }; return `<tr><td><a href="#/tech/${attr(x.techId)}">${esc(t.name)}</a></td><td>${esc(t.country || '')}</td><td>${esc(x.result || '')}</td><td>${esc(x.total ? x.total + '/100' : '')}</td><td class="r"><button class="link" data-act="cert" data-id="${attr(x.id)}">Certificate</button>${can('Editor') ? ` <button class="link" data-act="edittraining" data-id="${attr(x.id)}">Edit</button>` : ''}</td></tr>`; }).join('')}</tbody></table>
+        <table class="tbl small"><tbody>${s.list.map(x => { const t = S.d.map[x.techId] || { name: x.techName }; return `<tr><td><a href="#/tech/${attr(x.techId)}">${esc(t.name)}</a></td><td>${esc(t.country || '')}</td><td>${esc(x.result || '')}</td><td>${esc(x.total ? x.total + '/100' : '')}${x.reportFile || x.graphFile ? ' 📎' : ''}</td><td class="r"><button class="link" data-act="cert" data-id="${attr(x.id)}">Certificate</button>${can('Editor') ? ` <button class="link" data-act="edittraining" data-id="${attr(x.id)}">Edit</button>` : ''}</td></tr>`; }).join('')}</tbody></table>
       </details>`; }).join('') || '<div class="empty">No trainings found.</div>'}</div>
   </section>`;
 }
@@ -574,7 +583,7 @@ function techForm(t, prefill) {
       <label class="f">Employment<select name="employment">${['', 'Full-time', 'Freelance', 'Part-time', 'Candidate', 'Student'].map(s => opt(s, t.employment || '', s || '—')).join('')}</select></label>
       <label class="f">Country<input name="country" list="countryList" value="${attr(t.country || '')}"></label>
       ${f('city', 'City')}${f('phone', 'Phone', 'tel', 'placeholder="+971 50 123 4567"')}${f('whatsapp', 'WhatsApp (if different)', 'tel')}
-      ${f('email', 'Email', 'email')}${f('languages', 'Languages')}${f('experience', 'Experience (years)', 'number', 'min="0" max="80"')}${f('age', 'Age', 'number', 'min="10" max="99"')}
+      ${f('email', 'Email', 'email')}${f('languages', 'Languages')}<label class="f">Service from (year they started)<input name="serviceFrom" type="number" inputmode="numeric" min="1950" max="${new Date().getFullYear()}" placeholder="e.g. 2017" value="${attr(t.serviceFrom || '')}"><span class="small muted" id="expHint">${t.serviceFrom ? 'Experience: ' + yearsSince(t.serviceFrom) : t.experience ? 'Old record says ' + esc(t.experience) + ' years' : 'Experience is worked out from this every year'}</span></label><input type="hidden" name="experience" value="${attr(t.experience || '')}">${f('age', 'Age', 'number', 'min="10" max="99"')}
     </div>
     <datalist id="countryList">${Array.from(new Set(S.d.countries.concat(...REGIONS.map(r => r[1])))).sort().map(c => `<option value="${attr(c)}">`).join('')}</datalist>
     <h3>Skills</h3>
@@ -588,6 +597,8 @@ function techForm(t, prefill) {
     <div class="mact"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Save</button></div>
   </form>`, m => {
     let photo; // undefined = unchanged
+    const sf = m.querySelector('[name=serviceFrom]');
+    sf.addEventListener('input', () => { const y = Number(sf.value); $('#expHint', m).textContent = y >= 1950 && y <= new Date().getFullYear() ? 'Experience: ' + yearsSince(y) : 'Enter a year, e.g. 2017'; });
     $('#photoIn', m).addEventListener('change', async e => {
       const file = e.target.files[0]; if (!file) return;
       try { photo = await squarePhoto(file); $('#pv', m).innerHTML = `<img class="av big" src="${photo}" alt="">`; } catch (err) { toast(err.message, 'err'); }
@@ -636,7 +647,7 @@ function trainingForm(tr, techIds) {
       ${isNew ? `<input id="addPerson" list="techList" placeholder="Type a name to add…" autocomplete="off"><datalist id="techList"></datalist>` : ''}</div>
     <div class="fgrid">
       <label class="f">Date *<input name="date" type="date" value="${attr(tr.date)}" required></label>
-      <label class="f">Last day <span class="muted">(if more than one day)</span><input name="endDate" type="date" value="${attr(tr.endDate || '')}"></label>
+      <label class="f">Until <span class="muted">(optional)</span><input name="endDate" type="date" value="${attr(tr.endDate || '')}"></label>
       <label class="f">Date is<select name="approx">${opt('', tr.approx || '', 'Exact')}${opt('Month only', tr.approx)}${opt('Year only', tr.approx)}</select></label>
       <label class="f wide">Course *<input name="course" list="courseList" value="${attr(tr.course || '')}" required placeholder="e.g. Machine Tuning Course Level 1"></label>
       <datalist id="courseList">${S.d.courses.map(c => `<option value="${attr(c)}">`).join('')}</datalist>
@@ -661,6 +672,9 @@ function trainingForm(tr, techIds) {
         <div id="pasteBox" hidden><textarea id="pasteText" rows="3" placeholder="-12.0,-10.0,-9.6,N,…"></textarea><button type="button" class="btn small" id="pasteLoad">Load readings</button></div>
         <div id="ptaPrev"></div>
       </div>
+      <h3>Files <span class="small muted">(PDF, JPG or PNG)</span></h3>
+      <div class="files">${['report', 'graph'].map(k => `<div class="filerow" data-kind="${k}"><span class="fl">${k === 'report' ? 'Training report' : 'Tuning graph'}</span><span class="fn" id="fn_${k}"></span>
+        <label class="btn small">Choose<input type="file" accept="application/pdf,image/jpeg,image/png" data-upfile="${k}" hidden></label><button type="button" class="link" data-rmfile="${k}" hidden>Remove</button></div>`).join('')}</div>
     </div>
     <p class="small muted" id="bulkNote" hidden>Recording for several people: add each person's exam scores and PT-A1 readings afterwards from their profile (Edit on the training).</p>
     <label class="f">Notes<textarea name="notes" rows="3">${esc(tr.notes || '')}</textarea></label>
@@ -710,6 +724,26 @@ function trainingForm(tr, techIds) {
     $('#pasteLoad', m).addEventListener('click', () => loadText($('#pasteText', m).value, 'the pasted text'));
     const clr = $('#clearRd', m); if (clr) clr.addEventListener('click', () => { raw = null; preview(); clr.remove(); });
     preview();
+    // attached files: chosen ones upload after the training is saved
+    const pending = {}, removing = {};
+    let savedId = '';
+    const fname = c => String(c || '').split('|')[1] || '';
+    const drawFiles = () => ['report', 'graph'].forEach(k => {
+      const cur = pending[k] ? pending[k].name + ' (new)' : removing[k] ? '' : fname(tr[k + 'File']);
+      $('#fn_' + k, m).textContent = cur || '—';
+      m.querySelector(`[data-rmfile="${k}"]`).hidden = !cur;
+    });
+    drawFiles();
+    m.addEventListener('change', async e => {
+      const k = e.target.dataset && e.target.dataset.upfile; if (!k) return;
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      try { pending[k] = await prepareFile(f); delete removing[k]; drawFiles(); } catch (err) { toast(err.message, 'err'); }
+    });
+    m.addEventListener('click', e => {
+      const k = e.target.dataset && e.target.dataset.rmfile; if (!k) return;
+      if (pending[k]) delete pending[k]; else removing[k] = true;
+      drawFiles();
+    });
     const del = $('#trDel', m);
     if (del) del.addEventListener('click', async () => {
       if (!confirm('Delete this training record? This cannot be undone.')) return;
@@ -722,12 +756,21 @@ function trainingForm(tr, techIds) {
       const fd = new FormData(form), base = {};
       for (const [k, v] of fd.entries()) base[k] = String(v).trim();
       const many = people.length > 1;
-      const list = people.map(id => Object.assign({}, base, { id: isNew ? '' : tr.id, techId: id },
+      const list = people.map(id => Object.assign({}, base, { id: savedId || (isNew ? '' : tr.id), techId: id },
         many ? { aural: '', graph: '', total: '', model: '', readings: '' } : { readings: raw ? PTA1.pack(raw) : '' }));
       const btn = form.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Saving…';
       try {
         const j = await api('save_trainings', { trainings: list });
         j.trainings.forEach(x => upsert('trainings', x));
+        if (!many) {
+          const id = savedId = j.trainings[0].id; // if an upload fails, saving again updates this training instead of adding another
+          for (const k of Object.keys(removing)) { btn.textContent = 'Removing file…'; const r = await api('delete_file', { trainingId: id, kind: k }); upsert('trainings', r.training); }
+          for (const k of Object.keys(pending)) {
+            btn.textContent = 'Uploading ' + (k === 'report' ? 'report' : 'graph') + '…';
+            const r = await api('upload_file', { trainingId: id, kind: k, name: pending[k].name, mime: pending[k].mime, data: pending[k].data });
+            upsert('trainings', r.training);
+          }
+        }
         closeModal(); derive(); render(); toast(list.length > 1 ? `Saved for ${list.length} technicians` : 'Saved');
       } catch (err) { $('#ferr', m).textContent = err.message; btn.disabled = false; btn.textContent = 'Save'; }
     });
@@ -803,6 +846,43 @@ async function certificate(trId) {
   const a = document.createElement('a');
   a.href = url; a.download = ('Certificate ' + t.name + ' ' + tr.course + ' ' + tr.date).replace(/[^\w\s.-]+/g, '').replace(/\s+/g, '_') + '.pdf';
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+// ------------------------------------------------------------------ training files (report / graph)
+const MAX_FILE_MB = 15;
+function readAsBase64(blob) {
+  return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = () => rej(new Error('Could not read the file.')); fr.readAsDataURL(blob); });
+}
+async function prepareFile(f) {
+  const type = f.type || (/\.pdf$/i.test(f.name) ? 'application/pdf' : /\.png$/i.test(f.name) ? 'image/png' : /\.jpe?g$/i.test(f.name) ? 'image/jpeg' : '');
+  if (type === 'application/pdf') {
+    if (f.size > MAX_FILE_MB * 1048576) throw new Error('That PDF is larger than ' + MAX_FILE_MB + ' MB.');
+    return { name: f.name, mime: type, data: await readAsBase64(f) };
+  }
+  if (/^image\//.test(type) || /\.(heic|heif)$/i.test(f.name)) {
+    // phone photos are made smaller (max 2400 px) so they upload quickly
+    const data = await shrinkPhoto(f, 2400);
+    return { name: f.name.replace(/\.\w+$/, '') + '.jpg', mime: 'image/jpeg', data: data.split(',')[1] };
+  }
+  throw new Error('Please choose a PDF, JPG or PNG file.');
+}
+const fileCache = {};
+async function viewFile(trId, kind) {
+  const key = trId + '|' + kind;
+  // open the tab straight away (browsers block pop-ups opened after waiting), then fill it
+  const w = window.open('', '_blank');
+  if (w) w.document.write('<p style="font-family:sans-serif;padding:20px">Opening…</p>');
+  try {
+    if (!fileCache[key]) {
+      const j = await api('get_file', { trainingId: trId, kind });
+      const bin = atob(j.data), buf = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+      fileCache[key] = { url: URL.createObjectURL(new Blob([buf], { type: j.mime })), name: j.name };
+    }
+    const f = fileCache[key];
+    if (w) w.location.href = f.url;
+    else { const a = document.createElement('a'); a.href = f.url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }
+  } catch (err) { if (w) w.close(); toast(err.message, 'err'); }
 }
 
 // ------------------------------------------------------------------ official certificate + training report
@@ -888,7 +968,7 @@ function reportDefaults(tr, t) {
   const sk = t.skills || {};
   const tech = [RANK[sk['Machine Tuning'] || ''] ? 'Machine tuning (PT-A1)' : '', RANK[sk['Aural Tuning'] || ''] ? 'Aural tuning' : ''].filter(Boolean).join(', ');
   const other = ['Upright Regulation', 'Grand Regulation', 'Voicing', 'Repair', 'Disklavier'].filter(x => RANK[sk[x] || '']).map(x => x.replace(' Regulation', ' regulation')).join(', ');
-  return { subtitle: tr.course.replace(/^(piano|yamaha)\s+/i, '').replace(/\s+course$/i, ''), department: 'CS', salutation: 'Mr.', serviceFrom: '', technique: tech, otherTech: other,
+  return { subtitle: tr.course.replace(/^(piano|yamaha)\s+/i, '').replace(/\s+course$/i, ''), department: 'CS', salutation: 'Mr.', serviceFrom: t.serviceFrom || '', technique: tech, otherTech: other,
     venue: tr.location || '', initialPiano: '', initialDate: tr.date, finalPiano: tr.model ? 'Yamaha ' + tr.model : '', finalDate: tr.endDate || tr.date, pitch: '440 Hz',
     dayOne: { hammer: '', listening: '', time: '' }, final: { hammer: '', listening: '', time: '' }, assessment: '', hammerNote: '', listeningNote: '', mainGoal: '',
     covered: '', result: '', processCaption: '', auralLabel: 'Unison tuning', examComment: '', overallHeadline: '', overall: '', tips: '', readyFor: '', beforeNext: '', nextTraining: '', certificate: '' };
@@ -1030,6 +1110,8 @@ document.addEventListener('click', async e => {
     case 'edittraining': trainingForm(S.data.trainings.find(t => t.id === id)); break;
     case 'cert': certModal(id); break;
     case 'report': reportModal(id); break;
+    case 'viewfile': viewFile(id, el.dataset.kind); break;
+    case 'togglefilters': S.showFilters = !S.showFilters; render(); break;
     case 'print': window.print(); break;
     case 'copycontacts': {
       const list = S.d.techs.filter(t => t.country === S.tripCountry && (!S.tripCity || t.city === S.tripCity) && (t.status === 'Active' || t.status === 'Candidate'));
@@ -1105,9 +1187,9 @@ const Demo = {
     const sk = o => Object.assign(Object.fromEntries(SKILLS.map(s => [s, ''])), o);
     const T = (id, name, country, city, company, status, emp, skills, extra) => Object.assign({ id, name, country, city, company, status, employment: emp, position: 'Piano Technician', phone: '', whatsapp: '', email: '', languages: '', experience: '', age: '', notes: '', repairId: '', photo: '', source: '', updatedAt: '', updatedBy: '', skills: sk(skills) }, extra || {});
     const technicians = [
-      T('T0001', 'Omar Haddad', 'UAE', 'Dubai', 'Harmony Music LLC', 'Active', 'Full-time', { 'Machine Tuning': 'Expert', 'Aural Tuning': 'Capable', 'Upright Regulation': 'Capable', 'Repair': 'Capable' }, { phone: '+971 50 000 0001', email: 'omar@example.com', experience: '9', repairId: 'AE-001', languages: 'Arabic, English' }),
+      T('T0001', 'Omar Haddad', 'UAE', 'Dubai', 'Harmony Music LLC', 'Active', 'Full-time', { 'Machine Tuning': 'Expert', 'Aural Tuning': 'Capable', 'Upright Regulation': 'Capable', 'Repair': 'Capable' }, { phone: '+971 50 000 0001', email: 'omar@example.com', serviceFrom: '2017', repairId: 'AE-001', languages: 'Arabic, English' }),
       T('T0002', 'Ravi Menon', 'UAE', 'Abu Dhabi', 'Harmony Music LLC', 'Active', 'Full-time', { 'Machine Tuning': 'Capable', 'Upright Regulation': 'Basic' }, { phone: '+971 50 000 0002', experience: '3', repairId: 'AE-002' }),
-      T('T0003', 'Dilnoza Karimova', 'Uzbekistan', 'Tashkent', 'Silk Road Pianos', 'Active', 'Freelance', { 'Aural Tuning': 'Capable', 'Upright Regulation': 'Capable', 'Grand Regulation': 'Basic', 'Voicing': 'Basic' }, { phone: '+998 90 000 0003', experience: '12' }),
+      T('T0003', 'Dilnoza Karimova', 'Uzbekistan', 'Tashkent', 'Silk Road Pianos', 'Active', 'Freelance', { 'Aural Tuning': 'Capable', 'Upright Regulation': 'Capable', 'Grand Regulation': 'Basic', 'Voicing': 'Basic' }, { phone: '+998 90 000 0003', serviceFrom: '2014' }),
       T('T0004', 'Timur Abdullaev', 'Uzbekistan', 'Tashkent', 'State Conservatory', 'Active', 'Full-time', { 'Machine Tuning': 'Basic' }, { experience: '2' }),
       T('T0005', 'Pieter van Wyk', 'South Africa', 'Cape Town', 'Cape Keys', 'Active', 'Full-time', { 'Aural Tuning': 'Expert', 'Upright Regulation': 'Expert', 'Grand Regulation': 'Capable', 'Voicing': 'Capable', 'Repair': 'Expert' }, { email: 'pieter@example.com', experience: '30' }),
       T('T0006', 'Sipho Dlamini', 'South Africa', 'Johannesburg', 'Gauteng Piano Care', 'Check', 'Freelance', { 'Machine Tuning': 'Capable' }, { notes: 'No longer with Gauteng Piano Care?' }),
@@ -1179,6 +1261,19 @@ const Demo = {
         this.put(d); return ok({ trainings: out });
       }
       case 'delete_training': d.trainings = d.trainings.filter(x => x.id !== b.id); this.put(d); return ok();
+      case 'upload_file': {
+        const t = d.trainings.find(x => x.id === b.trainingId); if (!t) throw new Error('Training not found.');
+        const fid = 'demo_' + Date.now();
+        try { sessionStorage.setItem('techdb-file-' + fid, b.data); } catch (e) { throw new Error('Demo mode can only keep small files.'); }
+        t[b.kind + 'File'] = [fid, b.name, b.mime].join('|'); this.put(d); return ok({ training: t });
+      }
+      case 'get_file': {
+        const t = d.trainings.find(x => x.id === b.trainingId); const p = String((t || {})[b.kind + 'File'] || '').split('|');
+        const data = p[0] && sessionStorage.getItem('techdb-file-' + p[0]);
+        if (!data) throw new Error('No file attached (demo files last until the tab is closed).');
+        return ok({ name: p[1], mime: p[2], data });
+      }
+      case 'delete_file': { const t = d.trainings.find(x => x.id === b.trainingId); t[b.kind + 'File'] = ''; this.put(d); return ok({ training: t }); }
       case 'repair_access': {
         const t = d.technicians.find(x => x.id === b.id);
         if (t.repairId) return ok({ repairId: t.repairId, pin: d.logins[t.repairId] || '0000', existed: true });

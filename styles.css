@@ -248,3 +248,90 @@ code { background: #eef2f5; padding: 1px 5px; border-radius: 4px; }
 .pick { display: flex; align-items: center; gap: 10px; }
 .pick .pv { width: 64px; height: 64px; border-radius: 8px; background: var(--bg); overflow: hidden; display: inline-flex; align-items: center; justify-content: center; font-size: .7rem; color: var(--muted); }
 .pick .pv img { width: 100%; height: 100%; object-fit: cover; }
+
+/* ---------- files on trainings ---------- */
+.files { display: grid; gap: 8px; margin-bottom: 10px; }
+.filerow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--bg); border-radius: 8px; padding: 8px 10px; }
+.filerow .fl { font-weight: 600; font-size: .88rem; min-width: 110px; }
+.filerow .fn { flex: 1; min-width: 120px; font-size: .85rem; color: var(--muted); word-break: break-all; }
+.tlact { flex-wrap: wrap; row-gap: 6px; }
+
+/* ---------- filters toggle (mobile) ---------- */
+.search { display: flex; gap: 8px; }
+.ftoggle { display: none; }
+
+/* ---------- skills map: country column stays put when scrolling sideways ---------- */
+.matrix tbody th, .matrix thead th:first-child { position: sticky; left: 0; background: #fff; z-index: 1; }
+.matrix tr.reg th { position: static; }
+
+/* ---------- phones ---------- */
+@media (max-width: 760px) {
+  h1 { font-size: 1.3rem; }
+  .card { padding: 13px; border-radius: 10px; }
+  .ftoggle { display: inline-flex; }
+  .filters:not(.open) .frow { display: none; }
+  .frow label { flex: 1 1 calc(50% - 10px); }
+  .listhead .btn { padding: 7px 12px; }
+
+  /* cards: details under the name instead of squeezed to the right */
+  .tcard { flex-wrap: wrap; }
+  .tside { order: 3; max-width: none; width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; text-align: left; padding-left: 64px; gap: 6px 8px; }
+  .tside .flags { justify-content: flex-start; }
+  .tside .contacts { margin-left: auto; }
+  .tcard .av { width: 52px; height: 52px; }
+
+  /* profile */
+  .phead { gap: 14px; }
+  .phead .av.big { width: 76px; height: 76px; }
+  .pinfo { min-width: 0; flex: 1 1 calc(100% - 100px); }
+  .pinfo h1 { font-size: 1.25rem; }
+  .pact { width: 100%; }
+  .pact .btn { flex: 1; }
+  .tl { flex-direction: column; gap: 4px; }
+  .tldate { width: auto; }
+  .tldate small { display: inline; margin-left: 6px; }
+  .facts { grid-template-columns: 1fr; gap: 0; }
+  .facts dt { margin-top: 8px; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .tbl.small { font-size: .85rem; }
+
+  /* skills map: compact */
+  .matrix { font-size: .8rem; border-spacing: 2px; }
+  .matrix th, .matrix td { padding: 6px 4px; }
+  .matrix thead th { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; text-align: left; padding: 4px 2px; height: 96px; }
+  .matrix thead th:first-child { writing-mode: horizontal-tb; transform: none; height: auto; vertical-align: bottom; }
+  .matrix tbody th { font-size: .8rem; }
+  .scroll.card { padding: 6px; }
+
+  /* trip plan and due lists: one card per person instead of a wide table */
+  .tbl.trip thead { display: none; }
+  .tbl.trip, .tbl.trip tbody, .tbl.trip tr, .tbl.trip td { display: block; width: 100%; }
+  .tbl.trip tr { border-bottom: 1px solid var(--line); padding: 10px 0; }
+  .tbl.trip td { border: 0; padding: 3px 0; }
+  .tbl.trip td[data-label]::before { content: attr(data-label); display: block; font-size: .72rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  .trip .frow .btnrow { width: 100%; }
+  .trip .frow .btnrow .btn { flex: 1 1 auto; }
+  .tbl.duet tr { display: grid; grid-template-columns: 1fr auto; border-bottom: 1px solid var(--line); padding: 8px 0; }
+  .tbl.duet td { border: 0; padding: 2px 0; }
+  .tbl.duet td:nth-child(2) { text-align: right; color: var(--muted); }
+  .tbl.duet td:nth-child(n+3) { grid-column: 1 / -1; color: var(--muted); }
+  .tbl.duet td:nth-child(3) .muted { display: inline; margin-left: 6px; }
+
+  /* trainings */
+  .sess summary { gap: 10px; padding: 12px; }
+  .sess .sdate { width: 74px; font-size: .82rem; }
+  .sess .tbl td:first-child { padding-left: 12px; }
+
+  /* forms: two short fields per row, save buttons always in reach */
+  .fgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fgrid.skills { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fgrid .f.wide { grid-column: 1 / -1; }
+  .mact { position: sticky; bottom: 0; background: #fff; margin: 10px -20px -20px; padding: 10px 20px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); z-index: 2; }
+  .mact .btn { flex: 1 1 auto; }
+  .mact .sp { display: none; }
+  .loginbox b { font-size: 1.25rem; }
+  input, select, textarea { font-size: 16px; } /* stops iPhone zooming into fields */
+  .h2row .inline { width: 100%; }
+  .h2row .inline select { flex: 1; }
+}
+@media (max-width: 380px) { .fgrid { grid-template-columns: 1fr; } }
