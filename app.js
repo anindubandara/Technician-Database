@@ -21,6 +21,15 @@ const REGIONS = [
 const regionOf = c => (REGIONS.find(r => r[1].indexOf(c) >= 0) || ['Other'])[0];
 const COLORS = ['#d4202c', '#1f6fb2', '#1f8a5b', '#b26b00', '#7b3fa0', '#00838f'];
 const yearsSince = y => { const n = new Date().getFullYear() - Number(y); return n < 1 ? 'less than a year' : n + (n === 1 ? ' year' : ' years'); };
+// Age is saved with the year it was true for (ages without a year are treated as 2026), and goes up by itself each year
+function ageNow(t) {
+  if (!t.age || !isFinite(Number(t.age))) return '';
+  return String(Number(t.age) + Math.max(0, new Date().getFullYear() - (Number(t.ageYear) || 2026)));
+}
+function experienceYears(t) {
+  if (t.serviceFrom) return String(Math.max(0, new Date().getFullYear() - Number(t.serviceFrom)));
+  return t.experience || '';
+}
 function experienceText(t) {
   if (t.serviceFrom) return yearsSince(t.serviceFrom) + ' (since ' + t.serviceFrom + ')';
   if (t.experience) return t.experience + ' years (old record, add "Service from" to keep it current)';
@@ -194,6 +203,7 @@ function shell(tab, body) {
       <div class="drop" id="drop" hidden>
         <div class="who">${esc(S.user ? S.user.name : '')}<small>${esc(S.user ? S.user.role : '')}${S.offline ? ' · offline' : ''}</small></div>
         <button data-act="reload">↻ Refresh data</button>
+        <button data-act="export">⤓ Download database</button>
         ${can('Owner') ? '<a href="#/links">⇄ Service reports link</a>' : ''}
         ${S.data && S.data.sheetUrl ? `<a href="${attr(S.data.sheetUrl)}" target="_blank" rel="noopener">▤ Open Google Sheet</a>` : ''}
         <button data-act="logout">⎋ Log out</button>
@@ -258,7 +268,7 @@ function findView() {
       </div>
     </div>
     <div class="listhead"><span>${list.length} technician${list.length === 1 ? '' : 's'}</span>
-      <span>${(f.q || f.country || f.skill || f.flag || f.status !== 'Active') ? '<button class="link" data-act="clearfind">Clear filters</button>' : ''}
+      <span><button class="btn" data-act="export">⤓ Download</button>${(f.q || f.country || f.skill || f.flag || f.status !== 'Active') ? '<button class="link" data-act="clearfind">Clear filters</button>' : ''}
       ${can('Editor') ? '<button class="btn primary" data-act="newtech">+ Add technician</button>' : ''}</span></div>
     <div class="list">${list.map(card).join('') || '<div class="empty">No one matches. Try fewer filters.</div>'}</div>
   </section>`;
@@ -295,7 +305,7 @@ function techView(id) {
   if (!t) return `<div class="empty">Technician not found. <a href="#/">Back</a></div>`;
   const rep = S.data.repair || {};
   const facts = [['Company', t.company], ['Position', t.position], ['Employment', t.employment], ['City', t.city], ['Country', t.country],
-    ['Experience', experienceText(t)], ['Age', t.age], ['Languages', t.languages], ['Phone', t.phone], ['WhatsApp', t.whatsapp], ['Email', t.email]]
+    ['Experience', experienceText(t)], ['Age', ageNow(t)], ['Languages', t.languages], ['Phone', t.phone], ['WhatsApp', t.whatsapp], ['Email', t.email]]
     .filter(x => x[1]);
   const withReadings = t.trainings.filter(x => x.readings);
   return `<section class="profile">
@@ -583,7 +593,7 @@ function techForm(t, prefill) {
       <label class="f">Employment<select name="employment">${['', 'Full-time', 'Freelance', 'Part-time', 'Candidate', 'Student'].map(s => opt(s, t.employment || '', s || '—')).join('')}</select></label>
       <label class="f">Country<input name="country" list="countryList" value="${attr(t.country || '')}"></label>
       ${f('city', 'City')}${f('phone', 'Phone', 'tel', 'placeholder="+971 50 123 4567"')}${f('whatsapp', 'WhatsApp (if different)', 'tel')}
-      ${f('email', 'Email', 'email')}${f('languages', 'Languages')}<label class="f">Service from (year they started)<input name="serviceFrom" type="number" inputmode="numeric" min="1950" max="${new Date().getFullYear()}" placeholder="e.g. 2017" value="${attr(t.serviceFrom || '')}"><span class="small muted" id="expHint">${t.serviceFrom ? 'Experience: ' + yearsSince(t.serviceFrom) : t.experience ? 'Old record says ' + esc(t.experience) + ' years' : 'Experience is worked out from this every year'}</span></label><input type="hidden" name="experience" value="${attr(t.experience || '')}">${f('age', 'Age', 'number', 'min="10" max="99"')}
+      ${f('email', 'Email', 'email')}${f('languages', 'Languages')}<label class="f">Service from (year they started)<input name="serviceFrom" type="number" inputmode="numeric" min="1950" max="${new Date().getFullYear()}" placeholder="e.g. 2017" value="${attr(t.serviceFrom || '')}"><span class="small muted" id="expHint">${t.serviceFrom ? 'Experience: ' + yearsSince(t.serviceFrom) : t.experience ? 'Old record says ' + esc(t.experience) + ' years' : 'Experience is worked out from this every year'}</span></label><input type="hidden" name="experience" value="${attr(t.experience || '')}"><label class="f">Age now<input name="age" type="number" inputmode="numeric" min="14" max="99" value="${attr(ageNow(t))}"><span class="small muted">Goes up by one every year by itself</span></label>
     </div>
     <datalist id="countryList">${Array.from(new Set(S.d.countries.concat(...REGIONS.map(r => r[1])))).sort().map(c => `<option value="${attr(c)}">`).join('')}</datalist>
     <h3>Skills</h3>
@@ -846,6 +856,93 @@ async function certificate(trId) {
   const a = document.createElement('a');
   a.href = url; a.download = ('Certificate ' + t.name + ' ' + tr.course + ' ' + tr.date).replace(/[^\w\s.-]+/g, '').replace(/\s+/g, '_') + '.pdf';
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+// ------------------------------------------------------------------ download database (Excel / PDF)
+function exportModal() {
+  const f = S.find;
+  const ex = S.exportF = S.exportF || { region: '', countries: f.country ? [f.country] : [], company: '', skill: f.skill || '', min: f.min || 'Capable', status: f.status === 'all' ? '' : (f.status || 'Active'), contact: true, photos: true, trainings: true };
+  const regions = REGIONS.map(r => r[0]).concat(['Other']).filter(r => S.d.techs.some(t => (t.country ? t.region : 'Other') === r));
+  modal(`<form id="exForm"><h2>Download database</h2>
+    <p class="small muted">Choose who to include, then download the raw data for Excel or a designed PDF for presentations.</p>
+    <div class="fgrid">
+      <label class="f">Region<select name="region"><option value="">All regions</option>${regions.map(r => opt(r, ex.region)).join('')}</select></label>
+      <label class="f">Company / distributor<select name="company" id="exCompany"></select></label>
+      <label class="f">Can do<select name="skill"><option value="">Any skill</option>${SKILLS.map(x => opt(x, ex.skill)).join('')}</select></label>
+      <label class="f">Level<select name="min">${opt('Basic', ex.min, 'Basic or better')}${opt('Capable', ex.min, 'Capable or better')}${opt('Expert', ex.min, 'Expert')}</select></label>
+      <label class="f">Status<select name="status">${opt('Active', ex.status, 'Active & candidates')}${opt('', ex.status, 'All except archived')}${STATUSES.filter(x => x !== 'Active').map(x => opt(x, ex.status)).join('')}</select></label>
+    </div>
+    <div class="f"><span>Countries <button type="button" class="link small" id="exAll">all</button> · <button type="button" class="link small" id="exNone">none</button></span><div class="cbox" id="exCountries"></div></div>
+    <div class="checks">
+      <label><input type="checkbox" name="contact" ${ex.contact ? 'checked' : ''}> Include phone &amp; email</label>
+      <label><input type="checkbox" name="photos" ${ex.photos ? 'checked' : ''}> Photos in the PDF</label>
+      <label><input type="checkbox" name="trainings" ${ex.trainings ? 'checked' : ''}> Training history (Excel sheet / last training in PDF)</label>
+    </div>
+    <p class="excount" id="exCount"></p>
+    <p class="err" id="ferr"></p>
+    <div class="mact"><button type="button" class="btn" data-act="close">Cancel</button><button type="button" class="btn" id="exXlsx">⤓ Excel</button><button type="button" class="btn primary" id="exPdf">⤓ PDF</button></div>
+  </form>`, m => {
+    const form = $('#exForm', m);
+    const read = () => {
+      ex.region = form.region.value; ex.company = form.company.value; ex.skill = form.skill.value; ex.min = form.min.value; ex.status = form.status.value;
+      ex.contact = form.contact.checked; ex.photos = form.photos.checked; ex.trainings = form.trainings.checked;
+      ex.countries = $$('[data-exc]', m).filter(x => x.checked).map(x => x.value);
+    };
+    const inStatus = t => ex.status === 'Active' ? (t.status === 'Active' || t.status === 'Candidate') : ex.status ? t.status === ex.status : t.status !== 'Archived';
+    const pickList = () => S.d.techs.filter(t => inStatus(t) && (!ex.region || (t.country ? t.region : 'Other') === ex.region));
+    const drawCountries = () => {
+      const counts = {}; pickList().forEach(t => { const c = t.country || 'Unknown'; counts[c] = (counts[c] || 0) + 1; });
+      const cs = Object.keys(counts).sort();
+      ex.countries = ex.countries.filter(c => cs.indexOf(c) >= 0);
+      $('#exCountries', m).innerHTML = cs.map(c => `<label><input type="checkbox" data-exc value="${attr(c)}" ${!ex.countries.length || ex.countries.indexOf(c) >= 0 ? 'checked' : ''}> ${esc(c)} <span class="muted">${counts[c]}</span></label>`).join('') || '<span class="muted small">Nobody in this region.</span>';
+    };
+    const drawCompanies = () => {
+      const sel = $$('[data-exc]', m).filter(x => x.checked).map(x => x.value);
+      const comps = Array.from(new Set(pickList().filter(t => sel.indexOf(t.country || 'Unknown') >= 0).map(t => t.company).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+      if (ex.company && comps.indexOf(ex.company) < 0) ex.company = '';
+      $('#exCompany', m).innerHTML = '<option value="">All companies</option>' + comps.map(c => opt(c, ex.company)).join('');
+    };
+    const count = () => { read(); const n = exportList(ex).length; $('#exCount', m).textContent = n + ' technician' + (n === 1 ? '' : 's') + ' will be included'; $('#exXlsx', m).disabled = $('#exPdf', m).disabled = !n; };
+    drawCountries(); drawCompanies(); count();
+    form.addEventListener('change', e => {
+      if (e.target.name === 'region' || e.target.name === 'status') { read(); ex.countries = []; drawCountries(); drawCompanies(); }
+      else if (e.target.dataset.exc !== undefined) { read(); drawCompanies(); }
+      count();
+    });
+    $('#exAll', m).addEventListener('click', () => { $$('[data-exc]', m).forEach(x => { x.checked = true; }); read(); drawCompanies(); count(); });
+    $('#exNone', m).addEventListener('click', () => { $$('[data-exc]', m).forEach(x => { x.checked = false; }); read(); drawCompanies(); count(); });
+    const go = async (kind, btn) => {
+      read();
+      const list = exportList(ex); if (!list.length) return;
+      const label = btn.textContent; btn.disabled = true; btn.textContent = 'Making…';
+      try {
+        await loadScript('export.js');
+        if (kind === 'xlsx') { await loadScript('vendor/jszip.min.js'); await Exporter.xlsx(list, exportOptions(ex)); }
+        else { if (!window.PDFLib) await loadScript('vendor/pdf-lib.min.js'); await Exporter.pdf(list, exportOptions(ex)); }
+        closeModal(); toast('Downloaded');
+      } catch (err) { $('#ferr', m).textContent = err.message; btn.disabled = false; btn.textContent = label; }
+    };
+    $('#exXlsx', m).addEventListener('click', e => go('xlsx', e.target));
+    $('#exPdf', m).addEventListener('click', e => go('pdf', e.target));
+  });
+}
+function exportList(ex) {
+  const inStatus = t => ex.status === 'Active' ? (t.status === 'Active' || t.status === 'Candidate') : ex.status ? t.status === ex.status : t.status !== 'Archived';
+  return S.d.techs.filter(t => inStatus(t)
+    && (!ex.region || (t.country ? t.region : 'Other') === ex.region)
+    && (!ex.countries.length || ex.countries.indexOf(t.country || 'Unknown') >= 0)
+    && (!ex.company || t.company === ex.company)
+    && (!ex.skill || RANK[t.skills[ex.skill] || ''] >= RANK[ex.min || 'Basic']))
+    .sort((a, b) => (a.country || '~').localeCompare(b.country || '~') || (a.company || '~').localeCompare(b.company || '~') || a.name.localeCompare(b.name));
+}
+function exportOptions(ex) {
+  const parts = [];
+  if (ex.region) parts.push(ex.region);
+  if (ex.countries.length && ex.countries.length < 6) parts.push(ex.countries.join(', ')); else if (ex.countries.length) parts.push(ex.countries.length + ' countries');
+  if (ex.company) parts.push(ex.company);
+  if (ex.skill) parts.push(ex.skill + ': ' + (ex.min === 'Expert' ? 'Expert' : ex.min + ' or better'));
+  parts.push(ex.status === 'Active' ? 'Active technicians & candidates' : ex.status ? ex.status : 'All except archived');
+  return Object.assign({}, ex, { filterText: parts.join(' · '), skills: SKILLS, rank: RANK, regionOf, ageNow, experienceYears, fmtDate, org: CFG.CERT_ORG || 'Yamaha Music Gulf FZE', trainingsOf: t => t.trainings, dueMonths: S.d.due });
 }
 
 // ------------------------------------------------------------------ training files (report / graph)
@@ -1111,6 +1208,7 @@ document.addEventListener('click', async e => {
     case 'cert': certModal(id); break;
     case 'report': reportModal(id); break;
     case 'viewfile': viewFile(id, el.dataset.kind); break;
+    case 'export': if (drop) drop.hidden = true; exportModal(); break;
     case 'togglefilters': S.showFilters = !S.showFilters; render(); break;
     case 'print': window.print(); break;
     case 'copycontacts': {
@@ -1243,6 +1341,7 @@ const Demo = {
         const old = i >= 0 ? d.technicians[i] : {};
         if (t.photo === undefined) t.photo = old.photo || '';
         t.updatedAt = new Date().toISOString().slice(0, 16).replace('T', ' '); t.updatedBy = 'Demo User';
+        t.ageYear = t.age ? String(new Date().getFullYear()) : '';
         if (i >= 0) d.technicians[i] = Object.assign({}, old, t); else d.technicians.push(t);
         d.trainings.forEach(x => { if (x.techId === t.id) x.techName = t.name; });
         this.put(d);

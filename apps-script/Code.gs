@@ -29,7 +29,7 @@ const SETTINGS = {
 
 const SKILLS = ['Machine Tuning', 'Aural Tuning', 'Upright Regulation', 'Grand Regulation', 'Voicing', 'Repair', 'Disklavier'];
 const TECH_HEADERS = ['ID', 'Name', 'Status', 'Employment', 'Company', 'Position', 'Country', 'City', 'Phone', 'WhatsApp', 'Email',
-  'Languages', 'Experience (years)', 'Service From', 'Age'].concat(SKILLS).concat(['Notes', 'Repair App ID', 'Photo', 'Source Report', 'Updated At', 'Updated By']);
+  'Languages', 'Experience (years)', 'Service From', 'Age', 'Age Year'].concat(SKILLS).concat(['Notes', 'Repair App ID', 'Photo', 'Source Report', 'Updated At', 'Updated By']);
 const TRAIN_HEADERS = ['Training ID', 'Technician ID', 'Technician Name', 'Date', 'Date Approximate', 'Course', 'Type', 'Level', 'Location',
   'Trainer', 'Result', 'Aural Score', 'Graph Score', 'Total Score', 'Piano Model', 'PT-A1 Readings', 'Notes', 'Report Link', 'Recorded By', 'Recorded At',
   'End Date', 'Certificate No', 'Report Data', 'Report File', 'Graph File'];
@@ -37,7 +37,7 @@ const USER_HEADERS = ['Username', 'Password', 'Name', 'Role', 'Active'];
 const TECH_KEYS = {
   'ID': 'id', 'Name': 'name', 'Status': 'status', 'Employment': 'employment', 'Company': 'company', 'Position': 'position',
   'Country': 'country', 'City': 'city', 'Phone': 'phone', 'WhatsApp': 'whatsapp', 'Email': 'email', 'Languages': 'languages',
-  'Experience (years)': 'experience', 'Service From': 'serviceFrom', 'Age': 'age', 'Notes': 'notes', 'Repair App ID': 'repairId', 'Photo': 'photo',
+  'Experience (years)': 'experience', 'Service From': 'serviceFrom', 'Age': 'age', 'Age Year': 'ageYear', 'Notes': 'notes', 'Repair App ID': 'repairId', 'Photo': 'photo',
   'Source Report': 'source', 'Updated At': 'updatedAt', 'Updated By': 'updatedBy',
 };
 const TRAIN_KEYS = {
@@ -285,7 +285,11 @@ function saveTech_(user, t) {
   const since = clean_(t.serviceFrom, 4);
   if (since && (!/^\d{4}$/.test(since) || Number(since) < 1950 || Number(since) > new Date().getFullYear())) throw appError_('"Service from" should be a year, e.g. 2017.', 'INVALID');
   set('Service From', since);
-  set('Age', clean_(t.age, 10));
+  // Age is stored with the year it was true for, so the app can add a year every year by itself
+  const age = clean_(t.age, 3);
+  if (age && (!/^\d{1,2}$/.test(age) || Number(age) < 14)) throw appError_('Age should be a number, e.g. 34.', 'INVALID');
+  set('Age', age);
+  set('Age Year', age ? String(new Date().getFullYear()) : '');
   SKILLS.forEach(s => set(s, LEVELS.indexOf((t.skills || {})[s]) >= 0 ? t.skills[s] : ''));
   set('Repair App ID', clean_(t.repairId, 40).toUpperCase());
   if (t.photo !== undefined) {
