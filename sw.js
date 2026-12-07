@@ -1,5 +1,5 @@
 // Offline support: the app files are cached; data always comes fresh from the server when online.
-const CACHE = 'techdb-v4';
+const CACHE = 'techdb-v5';
 const FILES = ['./', 'index.html', 'styles.css', 'config.js', 'app.js', 'pta1.js', 'vendor/pdf-lib.min.js', 'vendor/qr.js', 'vendor/pptxgen.bundle.js', 'report.js', 'certfill.js', 'export.js', 'vendor/jszip.min.js',
   'assets/report-bg.jpg', 'assets/yamaha-logo-white.png',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
